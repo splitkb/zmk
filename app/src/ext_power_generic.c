@@ -30,6 +30,7 @@ struct ext_power_generic_config {
 
 struct ext_power_generic_data {
     bool status;
+    bool booting;
 #if IS_ENABLED(CONFIG_SETTINGS)
     bool settings_init;
 #endif
@@ -62,7 +63,7 @@ static int ext_power_generic_enable(const struct device *dev) {
     const struct ext_power_generic_config *config = dev->config;
 
 #if IS_ENABLED(CONFIG_ZMK_EXT_POWER_DISABLE_WHEN_USB_DISCONNECTED)
-    if (!zmk_usb_is_powered()) {
+    if (!data->booting && !zmk_usb_is_powered()) {
         return -EACCES;
     }
 #endif
@@ -144,15 +145,7 @@ static int ext_power_settings_commit() {
         k_work_schedule(&ext_power_save_work, K_NO_WAIT);
 
         if (IS_ENABLED(CONFIG_ZMK_EXT_POWER_START)) {
-#if IS_ENABLED(CONFIG_ZMK_EXT_POWER_DISABLE_WHEN_USB_DISCONNECTED)
-            if (zmk_usb_is_powered()) {
-                ext_power_enable(dev);
-            } else {
-                ext_power_disable(dev);
-            }
-#else
             ext_power_enable(dev);
-#endif
         } else {
             ext_power_disable(dev);
         }
@@ -168,6 +161,7 @@ SETTINGS_STATIC_HANDLER_DEFINE(ext_power, "ext_power/state", NULL, ext_power_set
 
 static int ext_power_generic_init(const struct device *dev) {
     const struct ext_power_generic_config *config = dev->config;
+    struct ext_power_generic_data *data = dev->data;
 
     for (int i = 0; i < config->control_gpios_count; i++) {
         const struct gpio_dt_spec *gpio = &config->control[i];
@@ -187,6 +181,8 @@ static int ext_power_generic_init(const struct device *dev) {
     } else {
         ext_power_disable(dev);
     }
+
+    data->booting = false;
 
     if (config->init_delay_ms) {
         k_msleep(config->init_delay_ms);
@@ -220,6 +216,7 @@ static const struct ext_power_generic_config config = {
 
 static struct ext_power_generic_data data = {
     .status = false,
+    .booting = true,
 #if IS_ENABLED(CONFIG_SETTINGS)
     .settings_init = false,
 #endif
